@@ -2,6 +2,8 @@
 """Run local and release evidence checks for Freefall MSI publication."""
 import argparse
 import json
+import re
+from render_evidence_bundle import review_records
 import subprocess
 import time
 import urllib.error
@@ -56,6 +58,7 @@ def main():
     parser.add_argument("--root", default=".")
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--pre-release", action="store_true")
+    mode.add_argument("--candidate", action="store_true")
     mode.add_argument("--strict", action="store_true")
     args = parser.parse_args()
     root = Path(args.root).resolve()
@@ -69,33 +72,36 @@ def main():
     add(results, "release_tooling", tooling)
     ok, detail = run_script(root, "scripts/validate_inputs.py", ("--root", str(root)))
     add(results, "validate_inputs", ok, detail)
-    if args.strict:
+    if args.strict or args.candidate:
         evidence = read_json(root / "data/evidence.json")
-        release = evidence.get("release", {}) if isinstance(evidence, dict) else {}
-        ok, detail = live_msi(release.get("msi_url") if isinstance(release, dict) else None)
-        add(results, "live_release_msi", ok, detail)
-        digest = str(release.get("msi_sha256", "")) if isinstance(release, dict) else ""
-        downloaded = str(release.get("downloaded_sha256", "")) if isinstance(release, dict) else ""
-        add(results, "release_sha256", bool(digest and digest.lower() == downloaded.lower() and release.get("sha256_match") is True))
+        if args.strict:
+            release = evidence.get("release", {}) if isinstance(evidence, dict) else {}
+            ok, detail = live_msi(release.get("msi_url") if isinstance(release, dict) else None)
+            add(results, "live_release_msi", ok, detail)
+            digest = str(release.get("msi_sha256", "")) if isinstance(release, dict) else ""
+            downloaded = str(release.get("downloaded_sha256", "")) if isinstance(release, dict) else ""
+            add(results, "release_sha256", bool(re.fullmatch(r"[a-fA-F0-9]{64}", digest) and release.get("msi_verified") is True and digest.lower() == downloaded.lower() and release.get("sha256_match") is True))
         signatures = evidence.get("signatures", {})
         def signature_ok(value):
             if not isinstance(value, dict):
                 return False
-            if value.get("valid") is True:
-                return True
-            return str(value.get("status", "")).lower() in ("valid", "verified", "validsignature", "valid signature")
+            status = value.get("authenticode_status", value.get("status"))
+            if status is None:
+                return value.get("valid") is True
+            return value.get("valid", True) is True and str(status).lower() in ("valid", "verified", "validsignature", "valid signature")
         add(results, "authenticode", isinstance(signatures, dict) and all(signature_ok(signatures.get(k)) for k in ("msi", "client_exe")))
-        add(results, "content_diff", isinstance(evidence.get("diff"), dict) and evidence["diff"].get("status", "PASS").upper() == "PASS")
+        diff = evidence.get("content_diff", evidence.get("diff"))
+        add(results, "content_diff", isinstance(diff, dict) and str(diff.get("status", "")).upper() == "PASS")
         scans = evidence.get("scans", [])
         if isinstance(scans, dict):
             scans = list(scans.values())
         for label in ("Microsoft Defender", "ClamAV", "VirusTotal"):
-            match = next((x for x in scans if isinstance(x, dict) and (x.get("scanner") == label or x.get("name") == label)), {})
+            match = next((x for x in scans if isinstance(x, dict) and (x.get("tool", x.get("scanner", x.get("name"))) == label)), {})
             state = str(match.get("status", match.get("result", ""))).lower()
             clean = state in ("clean", "pass", "passed", "no_threats_found", "no threats found")
             add(results, "scan:" + label.lower().replace(" ", ""), clean, state or "missing")
         review_data = read_json(root / "data/reviews.json")
-        review_data = review_data.get("reviews", review_data) if isinstance(review_data, dict) else {}
+        review_data = review_records(review_data)
         for name in REVIEW_NAMES:
             review = review_data.get(name, {}) if isinstance(review_data, dict) else {}
             verdict = review.get("verdict", "") if isinstance(review, dict) else ""
@@ -103,7 +109,10 @@ def main():
             has_six = (isinstance(categories, dict) and len(categories) >= 6) or (isinstance(categories, list) and len(categories) >= 6)
             add(results, "review:" + name, str(verdict).lower() in ("pass", "approved", "approve", "clear") and has_six, f"verdict={verdict}; six_categories={has_six}")
         ok, detail = run_script(root, "scripts/check_secret_hygiene.py", ("--root", str(root)))
-        add(results, "secret_hygiene", ok, detail)
+        hygiene = evidence.get("secret_hygiene", {})
+        clean = (str(hygiene.get("status", "")).lower() == "pass" and
+                 hygiene.get("violations") == [] and hygiene.get("symlinks") == [])
+        add(results, "secret_hygiene", ok and clean, detail if clean else "Missing or failed hygiene evidence")
         symlinks = [str(p.relative_to(root)) for p in root.rglob("*") if p.is_symlink() and ".git" not in p.parts]
         add(results, "repository_symlinks", not symlinks, ", ".join(symlinks))
         add(results, "workflow_present", (root / ".github/workflows/build-signed-msi.yml").is_file())

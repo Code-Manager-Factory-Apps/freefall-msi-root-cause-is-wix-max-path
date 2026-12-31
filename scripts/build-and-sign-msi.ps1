@@ -15,6 +15,9 @@ param(
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
+if (Get-Variable -Name PSNativeCommandUseErrorActionPreference -ErrorAction SilentlyContinue) {
+    $PSNativeCommandUseErrorActionPreference = $false
+}
 
 function Write-Utf8NoBom {
     param(
@@ -60,14 +63,20 @@ function Invoke-SignToolWithTimestamp {
         [Parameter(Mandatory = $true)][string]$Description
     )
     $tsaServers = @(
-        "http://timestamp.digicert.com",
-        "http://timestamp.sectigo.com",
-        "http://tsa.starfieldtech.com"
+        "https://timestamp.digicert.com",
+        "https://timestamp.sectigo.com",
+        "https://tsa.starfieldtech.com"
     )
     $lastError = $null
     foreach ($tsa in $tsaServers) {
         Write-Host "Signing '$TargetPath' with TSA '$tsa'..."
-        $output = & $SignTool sign /fd SHA256 /sha1 $Thumbprint /tr $tsa /td SHA256 /d $Description $TargetPath 2>&1
+        $previousErrorActionPreference = $ErrorActionPreference
+        try {
+            $ErrorActionPreference = 'Continue'
+            $output = & $SignTool sign /fd SHA256 /sha1 $Thumbprint /tr $tsa /td SHA256 /d $Description $TargetPath 2>&1
+        } finally {
+            $ErrorActionPreference = $previousErrorActionPreference
+        }
         $exitCode = $LASTEXITCODE
         if ($exitCode -eq 0) {
             Write-Host "Signed '$TargetPath' successfully."
@@ -82,7 +91,13 @@ function Invoke-SignToolWithTimestamp {
 function Ensure-Wix502 {
     $wixCmd = Get-Command "wix" -ErrorAction SilentlyContinue
     if ($wixCmd) {
-        $verOut = (& $wixCmd.Source --version 2>&1) -join "`n"
+        $previousErrorActionPreference = $ErrorActionPreference
+        try {
+            $ErrorActionPreference = 'Continue'
+            $verOut = (& $wixCmd.Source --version 2>&1) -join "`n"
+        } finally {
+            $ErrorActionPreference = $previousErrorActionPreference
+        }
         if ($LASTEXITCODE -eq 0 -and $verOut -match "5\.0\.2") {
             return $wixCmd.Source
         }
@@ -91,9 +106,21 @@ function Ensure-Wix502 {
         Write-Host "wix CLI not found; installing global dotnet tool wix 5.0.2..."
     }
 
-    & dotnet tool install --global wix --version 5.0.2 2>&1 | Out-Host
+    $previousErrorActionPreference = $ErrorActionPreference
+    try {
+        $ErrorActionPreference = 'Continue'
+        & dotnet tool install --global wix --version 5.0.2 2>&1 | Out-Host
+    } finally {
+        $ErrorActionPreference = $previousErrorActionPreference
+    }
     if ($LASTEXITCODE -ne 0) {
-        & dotnet tool update --global wix --version 5.0.2 2>&1 | Out-Host
+        $previousErrorActionPreference = $ErrorActionPreference
+        try {
+            $ErrorActionPreference = 'Continue'
+            & dotnet tool update --global wix --version 5.0.2 2>&1 | Out-Host
+        } finally {
+            $ErrorActionPreference = $previousErrorActionPreference
+        }
         if ($LASTEXITCODE -ne 0) {
             throw "Failed to install WiX 5.0.2 via dotnet tool."
         }
@@ -134,6 +161,7 @@ $OutDirResolved = (Resolve-Path -LiteralPath $OutDir).Path
 
 # Locate upstream build-msi.ps1 without modifying it
 $buildMsiCandidates = @(
+    (Join-Path $UpstreamDirResolved "clients\windows\packaging\build-msi.ps1"),
     (Join-Path $UpstreamDirResolved "packaging\windows\build-msi.ps1"),
     (Join-Path $UpstreamDirResolved "build-msi.ps1")
 )
@@ -153,12 +181,14 @@ Push-Location $UpstreamDirResolved
 try {
     $cmdInfo = Get-Command $buildMsiPath
     $global:LASTEXITCODE = 0
-    if ($cmdInfo.Parameters.ContainsKey("Version")) {
-        & $buildMsiPath -Version $Version
-    } else {
-        & $buildMsiPath
+    $previousErrorActionPreference = $ErrorActionPreference
+    try {
+        $ErrorActionPreference = 'Continue'
+        & $buildMsiPath -HostPython python -Version $Version
+    } finally {
+        $ErrorActionPreference = $previousErrorActionPreference
     }
-    if ($LASTEXITCODE -and $LASTEXITCODE -ne 0) {
+    if ($LASTEXITCODE -ne 0) {
         throw "Upstream build-msi.ps1 exited with code $LASTEXITCODE."
     }
 } finally {
@@ -167,6 +197,7 @@ try {
 
 # Locate staged freefall-windows.exe
 $exeCandidates = @(
+    (Join-Path $UpstreamDirResolved "clients\windows\packaging\out\stage\bin\freefall-windows.exe"),
     (Join-Path $UpstreamDirResolved "packaging\windows\stage\bin\freefall-windows.exe"),
     (Join-Path $UpstreamDirResolved "stage\bin\freefall-windows.exe")
 )
@@ -207,8 +238,27 @@ $presignManifestPath = Join-Path $OutDirResolved "stage-manifest-presign.json"
 Write-Utf8NoBom -Path $presignManifestPath -Content ($presignManifest | ConvertTo-Json -Depth 6)
 
 $signTool = Find-SignTool
-$wixExe = Ensure-Wix502
-$wixVersionOut = ((& $wixExe --version 2>&1) -join " ").Trim()
+$packagingOut = Join-Path (Split-Path -Parent $buildMsiPath) 'out'
+$licenseRtf = Join-Path $packagingOut 'license.rtf'
+if (-not (Test-Path -LiteralPath $licenseRtf -PathType Leaf)) {
+    throw "Upstream license file was not found: '$licenseRtf'."
+}
+$bundledWix = Join-Path $packagingOut 'tools\wix-5.0.2\wix.exe'
+if (Test-Path -LiteralPath $bundledWix -PathType Leaf) {
+    $wixExe = $bundledWix
+} else {
+    $wixExe = Ensure-Wix502
+}
+$previousErrorActionPreference = $ErrorActionPreference
+try {
+    $ErrorActionPreference = 'Continue'
+    $wixVersionOut = ((& $wixExe --version 2>&1) -join " ").Trim()
+} finally {
+    $ErrorActionPreference = $previousErrorActionPreference
+}
+if ($LASTEXITCODE -ne 0) {
+    throw "Unable to read WiX version (exit code $LASTEXITCODE): $wixVersionOut"
+}
 
 $certSubject = "CN=Freefall v$Version Self-Signed"
 $cert = $null
@@ -250,28 +300,43 @@ try {
         throw "No .wxs source files found under '$UpstreamDirResolved' to repack MSI."
     }
 
-    $wixArgs = @("build")
-    $combinedWxsText = ($wxsFiles | ForEach-Object { Get-Content -LiteralPath $_.FullName -Raw }) -join "`n"
-    if ($combinedWxsText -match "WixUI|WixToolset\.UI") {
-        $wixArgs += @("-ext", "WixToolset.UI.wixext")
-    }
-    if ($combinedWxsText -match "util:|WixToolset\.Util") {
-        $wixArgs += @("-ext", "WixToolset.Util.wixext")
-    }
-    $wixArgs += @(
-        "-arch", "x64",
-        "-d", "Version=$Version",
-        "-d", "StageDir=$stageDir",
-        "-o", $outMsiPath
-    )
-    foreach ($wxs in $wxsFiles) {
-        $wixArgs += $wxs.FullName
-    }
+    Push-Location $packagingOut
+    try {
+        Write-Host "Ensuring WiX UI extension WixToolset.UI.wixext/5.0.2 is installed..."
+        $previousErrorActionPreference = $ErrorActionPreference
+        try {
+            $ErrorActionPreference = 'Continue'
+            & $wixExe extension add "WixToolset.UI.wixext/5.0.2" 2>&1 | Out-Host
+        } finally {
+            $ErrorActionPreference = $previousErrorActionPreference
+        }
+        if ($LASTEXITCODE -ne 0) {
+            throw "WiX UI extension install failed with exit code $LASTEXITCODE."
+        }
 
-    Write-Host "Repacking MSI with WiX 5.0.2 -> $outMsiPath"
-    & $wixExe @wixArgs 2>&1 | Out-Host
-    if ($LASTEXITCODE -ne 0) {
-        throw "WiX build failed with exit code $LASTEXITCODE."
+        $wixArgs = @(
+            "build"
+            $wxsFiles[0].FullName
+            "-arch", "x64",
+            "-ext", "WixToolset.UI.wixext/5.0.2",
+            "-d", "Version=$Version",
+            "-d", "StageDir=$stageDir",
+            "-d", "LicenseRtf=$licenseRtf",
+            "-o", $outMsiPath
+        )
+        Write-Host "Repacking MSI with WiX 5.0.2 -> $outMsiPath"
+        $previousErrorActionPreference = $ErrorActionPreference
+        try {
+            $ErrorActionPreference = 'Continue'
+            & $wixExe @wixArgs 2>&1 | Out-Host
+        } finally {
+            $ErrorActionPreference = $previousErrorActionPreference
+        }
+        if ($LASTEXITCODE -ne 0) {
+            throw "WiX build failed with exit code $LASTEXITCODE."
+        }
+    } finally {
+        Pop-Location
     }
     if (-not (Test-Path -LiteralPath $outMsiPath)) {
         throw "WiX build completed but '$outMsiPath' was not created."
@@ -288,7 +353,13 @@ try {
     $checkMsiPy = Get-ChildItem -Path $UpstreamDirResolved -Filter "check_msi.py" -File -Recurse | Select-Object -First 1
     if ($checkMsiPy) {
         Write-Host "Running upstream check_msi.py: $($checkMsiPy.FullName)"
-        & python $checkMsiPy.FullName $outMsiPath 2>&1 | Out-Host
+        $previousErrorActionPreference = $ErrorActionPreference
+        try {
+            $ErrorActionPreference = 'Continue'
+            & python -I $checkMsiPy.FullName tables $outMsiPath 2>&1 | Out-Host
+        } finally {
+            $ErrorActionPreference = $previousErrorActionPreference
+        }
         if ($LASTEXITCODE -ne 0) {
             throw "Upstream check_msi.py failed with exit code $LASTEXITCODE."
         }
@@ -301,12 +372,17 @@ try {
         Write-Host "Running upstream check-msi.ps1: $($checkMsiPs1.FullName)"
         $checkParams = (Get-Command $checkMsiPs1.FullName).Parameters
         $global:LASTEXITCODE = 0
-        if ($checkParams.ContainsKey("MsiPath")) {
-            & $checkMsiPs1.FullName -MsiPath $outMsiPath
-        } else {
-            & $checkMsiPs1.FullName $outMsiPath
+        if (-not $checkParams.ContainsKey("Msi") -or -not $checkParams.ContainsKey("Version")) {
+            throw "Upstream check-msi.ps1 does not expose the expected Msi and Version parameters."
         }
-        if ($LASTEXITCODE -and $LASTEXITCODE -ne 0) {
+        $previousErrorActionPreference = $ErrorActionPreference
+        try {
+            $ErrorActionPreference = 'Continue'
+            & $checkMsiPs1.FullName -Msi $outMsiPath -Version $Version
+        } finally {
+            $ErrorActionPreference = $previousErrorActionPreference
+        }
+        if ($LASTEXITCODE -ne 0) {
             throw "Upstream check-msi.ps1 failed with exit code $LASTEXITCODE."
         }
     } else {
@@ -331,20 +407,20 @@ try {
         wix_version        = $wixVersionOut
         timestamp_url_exe  = $exeTsa
         timestamp_url_msi  = $msiTsa
-        private_key_purged = $true
+        certificate        = [ordered]@{
+            algorithm = "SHA256RSA (3072-bit)"
+            sha256_fingerprint = (Get-FileSha256Lower -Path $cerPath)
+            not_before = $cert.NotBefore.ToUniversalTime().ToString("o")
+            not_after = $cert.NotAfter.ToUniversalTime().ToString("o")
+        }
     }
     $metaPath = Join-Path $OutDirResolved "build-sign-meta.json"
-    Write-Utf8NoBom -Path $metaPath -Content ($meta | ConvertTo-Json -Depth 6)
 } finally {
     if ($cert -and $cert.Thumbprint) {
         $certStoreItem = "Cert:\CurrentUser\My\$($cert.Thumbprint)"
         Write-Host "Purging ephemeral signing certificate and private key: $($cert.Thumbprint)"
         if (Test-Path -LiteralPath $certStoreItem) {
-            try {
-                Remove-Item -LiteralPath $certStoreItem -DeleteKey -Force -ErrorAction Stop
-            } catch {
-                & certutil -delstore -user My $cert.Thumbprint 2>&1 | Out-Null
-            }
+            Remove-Item -LiteralPath $certStoreItem -DeleteKey -Force -ErrorAction Stop
         }
         if (Test-Path -LiteralPath $certStoreItem) {
             throw "SECURITY FAILURE: Failed to purge ephemeral signing certificate/private key '$($cert.Thumbprint)' from Cert:\CurrentUser\My."
@@ -360,4 +436,7 @@ try {
     }
 }
 
+if (-not $privateKeyPurged) { throw "Signing key cleanup could not be confirmed." }
+$meta.private_key_purged = $privateKeyPurged
+Write-Utf8NoBom -Path $metaPath -Content ($meta | ConvertTo-Json -Depth 6)
 Write-Host "Build and sign completed cleanly. Private key purged: $privateKeyPurged"

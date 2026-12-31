@@ -20,7 +20,6 @@ SKIP_DIRS: frozenset[str] = frozenset(
         "node_modules",
         "out",
         "extracted-payload",
-        "upstream-freefall",
         "bundle",
         "release-assets",
     }

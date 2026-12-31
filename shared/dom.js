@@ -41,7 +41,7 @@ export function clear(node) {
 
 /** Build a consistently styled, accessible status badge. */
 export function badge(label, status = '') {
-  const tone = String(status || label || 'neutral').toLowerCase().replace(/[^a-z0-9_-]+/g, '-');
+  const tone = String(status || label || 'neutral').toLowerCase().replace(/^status-/, '').replace(/[^a-z0-9_-]+/g, '-');
   return el('span', {
     className: `badge status-${tone}`,
     role: 'status',
@@ -77,4 +77,17 @@ export function copyButton(value, label = 'Copy') {
     }, 1600);
   });
   return button;
+}
+
+export function safeUrl(value) {
+  if (typeof value !== 'string') return null;
+  const href = value.trim();
+  if (!href || href.startsWith('//') || /[\\\x00-\x1f]/.test(href)) return null;
+  try {
+    const url = new URL(href, 'https://example.invalid');
+    if (url.protocol !== 'https:' || url.username || url.password) return null;
+    return /^https:\/\//i.test(href) || !/^[a-z][\w+.-]*:/i.test(href) ? href : null;
+  } catch {
+    return null;
+  }
 }

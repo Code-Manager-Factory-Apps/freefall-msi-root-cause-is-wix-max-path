@@ -1,20 +1,5 @@
-import { badge, clear, copyButton, el } from '../../shared/dom.js';
+import { safeUrl, badge, clear, copyButton, el } from '../../shared/dom.js';
 import { formatTimestamp } from '../../shared/format.js';
-
-function safeUrl(value) {
-  if (typeof value !== 'string' || !value.trim()) return null;
-  const trimmed = value.trim();
-  if (trimmed.startsWith('/') || trimmed.startsWith('./') || trimmed.startsWith('../')) {
-    return trimmed;
-  }
-  try {
-    const parsed = new URL(trimmed, 'https://example.invalid');
-    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') return trimmed;
-  } catch {
-    return null;
-  }
-  return null;
-}
 
 function makeCodeBlock(codeText, copyLabel) {
   return el('div', {}, [
@@ -47,17 +32,20 @@ export function renderTrustGuide(container, data) {
   const release = evidence?.release ?? {};
 
   const cerFilename = 'Freefall-v0.6.0-SelfSigned.cer';
-  const msiFilename = release.msi_filename || 'Freefall-windows-x64.msi';
-  const cerUrl = safeUrl(release.cert_cer_url) || safeUrl(cert.public_cer_path);
-  const pemUrl = safeUrl(release.cert_pem_url) || safeUrl(cert.public_pem_path);
+  const msiFilename = 'Freefall-windows-x64.msi';
+  const cerUrl = safeUrl(release.cert_cer_url);
+  const pemUrl = safeUrl(release.cert_pem_url);
   const hasCertMetadata = Boolean(cert.thumbprint_sha1 || cert.sha256_fingerprint || cert.subject);
 
   container.append(
     el('p', { className: 'section-kicker', text: 'Certificate Trust Guide' }),
-    el('h2', { text: 'Install the Self-Signed Public Certificate First' }),
+    el('h2', { text: 'Verify the Certificate Before Import' }),
     el('p', {
       className: 'section-intro',
-      text: 'Because this MSI is signed with a self-signed Authenticode certificate instead of a paid commercial CA, Windows will not trust it until you import the public .cer file. Never import a .pfx, .p12, or private key.',
+      text: 'Before importing, obtain the SHA-256 fingerprint from the publisher through a separate authenticated channel. Compare all 64 hex digits with the hash of the downloaded DER .cer file. Stop if the fingerprint is missing or differs. A checksum on the same release cannot establish identity. Root trust affects other software too. Never import a private key.',
+    }),
+    makeCodeBlock('Get-FileHash .\\Freefall-v0.6.0-SelfSigned.cer -Algorithm SHA256', 'Copy Hash Command'),
+    el('p', { text: 'Because this MSI is signed with a self-signed Authenticode certificate instead of a paid commercial CA, Windows will not trust it until you import the public .cer file. Never import a .pfx, .p12, or private key.',
     }),
   );
 
@@ -80,45 +68,38 @@ export function renderTrustGuide(container, data) {
       el('dd', {}, [
         cerUrl
           ? el('a', { href: cerUrl, target: cerUrl.startsWith('http') ? '_blank' : undefined, rel: cerUrl.startsWith('http') ? 'noopener noreferrer' : undefined, text: cerFilename })
-          : el('span', { className: 'mono', text: cert.public_cer_path || cerFilename }),
+          : el('span', { className: 'mono', text: cerFilename + ' (unavailable)' }),
         ' · ',
         pemUrl
           ? el('a', { href: pemUrl, target: pemUrl.startsWith('http') ? '_blank' : undefined, rel: pemUrl.startsWith('http') ? 'noopener noreferrer' : undefined, text: 'Freefall-v0.6.0-SelfSigned.pem' })
-          : el('span', { className: 'mono', text: cert.public_pem_path || 'Freefall-v0.6.0-SelfSigned.pem' }),
+          : el('span', { className: 'mono', text: 'Freefall-v0.6.0-SelfSigned.pem (unavailable)' }),
       ]),
     ]),
   ]);
 
   const guiCard = el('article', { className: 'trust-card' }, [
     el('h3', { text: 'Option A: Windows GUI (Certificate Import Wizard)' }),
-    el('p', { text: 'Use the built-in Windows wizard if you prefer a graphical setup.' }),
+    el('p', { text: 'Continue only if the independent SHA-256 fingerprint matched.' }),
     el('ol', {}, [
       el('li', { text: `Double-click ${cerFilename} and choose Install Certificate...` }),
-      el('li', { text: 'Select Local Machine (all users, requires Administrator) or Current User (no Administrator required), then click Next.' }),
+      el('li', { text: 'Select Current User, then click Next.' }),
       el('li', { text: 'Choose Place all certificates in the following store -> Browse... -> Trusted Root Certification Authorities.' }),
       el('li', { text: 'Click Finish and verify the thumbprint in the Windows security prompt matches the live thumbprint above before clicking Yes.' }),
-      el('li', { text: 'Optional but recommended for MSI publisher trust: repeat steps 1–4 and place the certificate in Trusted Publishers as well.' }),
     ]),
   ]);
 
-  const adminPs = [
-    `# Run in PowerShell as Administrator (LocalMachine)`,
-    `Import-Certificate -FilePath .\\${cerFilename} -CertStoreLocation Cert:\\LocalMachine\\Root`,
-    `Import-Certificate -FilePath .\\${cerFilename} -CertStoreLocation Cert:\\LocalMachine\\TrustedPublisher`,
-  ].join('\n');
-
-  const userPs = [
-    `# Or run as a standard user without Administrator rights (CurrentUser)`,
-    `Import-Certificate -FilePath .\\${cerFilename} -CertStoreLocation Cert:\\CurrentUser\\Root`,
-    `Import-Certificate -FilePath .\\${cerFilename} -CertStoreLocation Cert:\\CurrentUser\\TrustedPublisher`,
-  ].join('\n');
+  const userPs = String.raw`$expected = Read-Host "SHA-256 fingerprint from the independent channel"
+$file = ".\Freefall-v0.6.0-SelfSigned.cer"
+if ($expected -notmatch '^[0-9a-fA-F]{64}$' -or (Get-FileHash $file -Algorithm SHA256).Hash -ne $expected) {
+    throw "Unverified certificate. Import cancelled."
+}
+Import-Certificate -FilePath $file -CertStoreLocation Cert:\CurrentUser\Root`;
 
   const verifyPs = `Get-AuthenticodeSignature .\\${msiFilename} | Format-List Status, StatusMessage, SignerCertificate`;
 
   const psCard = el('article', { className: 'trust-card' }, [
     el('h3', { text: 'Option B: PowerShell (Import-Certificate)' }),
-    el('p', { text: 'Import the public certificate into Root and TrustedPublisher stores, then verify the MSI signature.' }),
-    makeCodeBlock(adminPs, 'Copy Admin PowerShell'),
+    el('p', { text: 'Use a standard user session. Enter the independently obtained fingerprint without spaces.' }),
     makeCodeBlock(userPs, 'Copy CurrentUser PowerShell'),
     el('h3', { text: 'Verify Signature Before Installing' }),
     makeCodeBlock(verifyPs, 'Copy Verify Command'),

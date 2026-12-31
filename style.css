@@ -87,7 +87,8 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
   border: 1px solid currentColor;
   border-radius: 999px;
   font: 500 .76rem/1.45 var(--mono);
-  overflow-wrap: anywhere;
+  white-space: nowrap;
+  flex-shrink: 0;
   vertical-align: middle;
 }
 .badge::before { width: .43rem; height: .43rem; flex: 0 0 auto; border-radius: 50%; background: currentColor; content: ''; }
@@ -108,7 +109,7 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
   font-weight: 600;
 }
 .button:hover, .copy-button:hover, button:hover:not(:disabled) { border-color: var(--cyan); background: #203748; }
-button:disabled { opacity: .7; cursor: wait; }
+button:disabled { opacity: .7; cursor: not-allowed; }
 .copy-button { min-height: 32px; padding: .3rem .6rem; font: 500 .75rem var(--mono); }
 
 .data-list { display: grid; grid-template-columns: minmax(8rem, .7fr) minmax(0, 1.3fr); gap: .55rem 1rem; margin: 1rem 0 0; }
@@ -147,6 +148,11 @@ td:first-child { color: var(--text); }
 .filter-bar input { min-width: min(100%, 220px); }
 .table-count { margin-left: auto; color: var(--subtle); font: .78rem var(--mono); }
 
+.review-card { overflow-wrap: anywhere; min-width: 0; }
+.review-card-heading .badge { white-space: normal; overflow-wrap: normal; }
+.review-threat-row { display: grid; gap: .3rem; justify-items: start; margin-bottom: 1rem; }
+.review-threat-row small { color: var(--muted); }
+.review-findings, .review-scope { padding-left: 1.15rem; }
 .review-card { border-top: 3px solid var(--line-strong); }
 .review-card[data-verdict='pass'] { border-top-color: var(--green); }
 .review-card[data-verdict='fail'] { border-top-color: var(--red); }

@@ -3,6 +3,7 @@
 import argparse
 import hashlib
 import json
+from datetime import datetime, timezone
 from pathlib import Path
 
 REVIEW_NAMES = ("security-auditor", "code-reviewer", "red-team-review")
@@ -33,16 +34,15 @@ def scan_entry(source, name, key):
     if not isinstance(value, dict) or not value:
         return None
     entry = dict(value)
+    entry["tool"] = name
+    entry.setdefault("raw_output", entry.get("output", ""))
     entry["name"] = name
     entry["scanner"] = name
     return entry
 
 
 def review_verdicts(raw):
-    if isinstance(raw, dict):
-        data = raw.get("reviews", raw)
-    else:
-        data = {}
+    data = review_records(raw)
     result = {}
     for name in REVIEW_NAMES:
         value = data.get(name)
@@ -53,6 +53,29 @@ def review_verdicts(raw):
         else:
             result[name] = "unknown"
     return result
+
+
+def review_records(raw):
+    data = raw.get("reviews", raw) if isinstance(raw, dict) else raw
+    if isinstance(data, list):
+        return {str(item.get("id", item.get("name", ""))).strip(): item
+                for item in data if isinstance(item, dict)}
+    return data if isinstance(data, dict) else {}
+
+
+def normalized_signature(value):
+    value = dict(value) if isinstance(value, dict) else {}
+    status = str(value.get("status", value.get("authenticode_status", "unknown")))
+    valid = (value.get("valid") is True if "valid" in value else
+             status.lower() in ("valid", "verified", "validsignature", "valid signature"))
+    value["valid"] = valid
+    value["status"] = status
+    value["authenticode_status"] = str(value.get("authenticode_status", status))
+    value["signer_subject"] = value.get("signer_subject")
+    value["thumbprint"] = value.get("thumbprint", value.get("signer_thumbprint"))
+    value["timestamped"] = bool(value.get("timestamped") or value.get("timestamper_subject"))
+    value["signed"] = bool(value.get("signed") or value.get("signer_subject") or value.get("signer_thumbprint") or valid)
+    return value
 
 
 def main():
@@ -89,10 +112,31 @@ def main():
     evidence["scans"] = scans
     reviews = review_verdicts(load(args.reviews, {}))
     evidence["reviews"] = reviews
-    for field in ("diff", "hygiene"):
-        value = load(getattr(args, field), None)
-        if value is not None:
-            evidence[field] = value
+    verify = inputs[0][1]
+    source_signatures = verify.get("signatures", {}) if isinstance(verify, dict) else {}
+    evidence["signatures"] = {key: normalized_signature(source_signatures.get(key))
+                              for key in ("msi", "client_exe")} if isinstance(source_signatures, dict) else {
+                                  "msi": normalized_signature(None), "client_exe": normalized_signature(None)}
+    evidence["generated_at"] = datetime.now(timezone.utc).isoformat()
+    if isinstance(verify, dict):
+        cert = evidence.setdefault("certificate", {})
+        if isinstance(cert, dict):
+            cert["subject"] = cert.get("subject") or evidence["signatures"]["msi"].get("signer_subject")
+            cert["thumbprint_sha1"] = cert.get("thumbprint_sha1") or verify.get("cert_thumbprint") or evidence["signatures"]["msi"].get("thumbprint")
+
+    diff = load(args.diff)
+    if isinstance(diff, dict):
+        diff.setdefault("total_files", diff.get("counts", {}).get("signed_files"))
+        diff.setdefault("modified_files", diff.get("allowed_diffs", []) + diff.get("unexpected_diffs", []))
+        evidence["content_diff"] = diff
+    hygiene = load(args.hygiene)
+    if isinstance(hygiene, dict):
+        evidence["secret_hygiene"] = {
+            "status": str(hygiene.get("status", "unknown")).lower(),
+            "files_scanned": hygiene.get("files_scanned", hygiene.get("scanned_files")),
+            "violations": hygiene.get("violations", hygiene.get("findings")),
+            "symlinks": hygiene.get("symlinks", []),
+        }
 
     cert = evidence.setdefault("certificate", {})
     if isinstance(cert, dict):

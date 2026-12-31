@@ -1,20 +1,5 @@
-import { badge, clear, copyButton, el } from '../../shared/dom.js';
+import { safeUrl, badge, clear, copyButton, el } from '../../shared/dom.js';
 import { formatBytes, formatTimestamp, shortHash, statusClass } from '../../shared/format.js';
-
-function safeUrl(value) {
-  if (typeof value !== 'string' || !value.trim()) return null;
-  const trimmed = value.trim();
-  if (trimmed.startsWith('/') || trimmed.startsWith('./') || trimmed.startsWith('../')) {
-    return trimmed;
-  }
-  try {
-    const parsed = new URL(trimmed, 'https://example.invalid');
-    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') return trimmed;
-  } catch {
-    return null;
-  }
-  return null;
-}
 
 function makeLink(url, label, className = '') {
   const href = safeUrl(url);
@@ -53,7 +38,7 @@ function renderBannerNode(bannerEl, evidence, isVerified) {
         el('div', {}, [
           el('strong', { text: 'VERIFIED RELEASE AVAILABLE' }),
           el('p', {
-            text: `Signed MSI (${release.msi_filename || 'Freefall-windows-x64.msi'}) is published and SHA-256 verified. Install the self-signed public certificate below before running the installer.`,
+            text: `Signed MSI (${release.msi_filename || 'Freefall-windows-x64.msi'}) is published and SHA-256 verified. Verify the certificate fingerprint independently before importing it.`,
           }),
         ]),
         badge('Verified', 'pass'),
@@ -183,7 +168,7 @@ export function renderDownloads(container, data, options = {}) {
 
   const supportCard = el('article', { className: 'download-card' }, [
     el('h3', { text: 'Certificates, Checksums & Upstream Pin' }),
-    el('p', { text: 'Install the public certificate before running the MSI, and verify hashes against SHA256SUMS.txt.' }),
+    el('p', { text: 'Verify the certificate fingerprint through a separate trusted channel before import. Check the installer against SHA256SUMS.txt.' }),
     el('dl', { className: 'data-list' }, [
       ...makeDataRow('Public Cert (.cer)', makeLink(release.cert_cer_url, 'Download .cer')),
       ...makeDataRow('Public Cert (.pem)', makeLink(release.cert_pem_url, 'Download .pem')),

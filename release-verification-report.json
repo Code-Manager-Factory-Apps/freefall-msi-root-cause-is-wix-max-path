@@ -1,7 +1,7 @@
 {
   "status": "blocked",
-  "reason": "GitHub publication could not be attempted: this lane has no configured Git remote, gh auth status reports no logged-in GitHub host, and this lane is prohibited from running git push.",
-  "repository": "Code-Manager-Factory-Apps/freefall-v0-6-0-windows-msi-signed-rebui",
+  "reason": "GitHub reads succeeded, but Git push authentication failed and gh has no authenticated host. No new run or verified release. Independent approvals remain outstanding.",
+  "repository": "Code-Manager-Factory-Apps/freefall-msi-drop-hardcoded-repo-from-di",
   "remote_main_verified": false,
   "workflow": ".github/workflows/build-signed-msi.yml",
   "workflow_run_id": null,
@@ -10,14 +10,14 @@
   "release_verified": false,
   "assets": {
     "Freefall-windows-x64.msi": {
-      "present": false,
+      "present": null,
       "http_status": null,
       "size_bytes": null,
       "sha256": null,
       "sha256_verified": false
     },
     "evidence-bundle.json": {
-      "present": false,
+      "present": null,
       "scans_verified": false,
       "review_verdicts_verified": false,
       "required_reviews": [
@@ -25,21 +25,16 @@
         "code-reviewer",
         "red-team-review"
       ]
+    },
+    "Freefall-v0.6.0-SelfSigned.cer": {
+      "present": null,
+      "size_bytes": null
     }
   },
   "local_tree": {
-    "restored_paths_tracked": [
-      ".github/workflows/build-signed-msi.yml",
-      ".gitignore",
-      "scripts/",
-      "reviews/",
-      "features/",
-      "data/",
-      "docs/",
-      "public-cert/",
-      "shared/"
-    ],
-    "remote_main_presence_verified": false
+    "workflow_present": true,
+    "upstream_directory": "C:\\ff",
+    "upstream_tag_commit": "fa158a33c32015ba89e0bc81e23e38678ca09824"
   },
   "acceptance_gate": {
     "command": "python3 scripts/acceptance_gate.py --root . --strict",

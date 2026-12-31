@@ -17,7 +17,7 @@ No Freefall features, dependencies, version strings, or packaging logic are alte
 
 ## Release Assets (`v0.6.0-signed`)
 
-The GitHub Release `v0.6.0-signed` publishes all 6 verified assets:
+The planned release has six assets. See [the verification report](REPORT.md) for publication status.
 
 | Asset | Purpose |
 | --- | --- |
@@ -32,7 +32,7 @@ The GitHub Release `v0.6.0-signed` publishes all 6 verified assets:
 
 ## Quick Start (Windows)
 
-1. Read [docs/INSTALL-CERTIFICATE-GUIDE.md](docs/INSTALL-CERTIFICATE-GUIDE.md) and install the **public** certificate `Freefall-v0.6.0-SelfSigned.cer` into **Trusted Root Certification Authorities** (and optionally **Trusted Publishers**).
+1. Read [docs/INSTALL-CERTIFICATE-GUIDE.md](docs/INSTALL-CERTIFICATE-GUIDE.md) and verify the SHA-256 fingerprint through an independent authenticated channel before importing the **public** certificate `Freefall-v0.6.0-SelfSigned.cer` into **Trusted Root Certification Authorities** for the current user.
 2. Download `Freefall-windows-x64.msi` and `SHA256SUMS.txt` from the `v0.6.0-signed` release.
 3. Verify both the SHA-256 hash and the Authenticode signature:
    ```powershell
@@ -45,18 +45,18 @@ The GitHub Release `v0.6.0-signed` publishes all 6 verified assets:
 
 ## CI/CD Pipeline (`.github/workflows/build-signed-msi.yml`)
 
-The root workflow [`.github/workflows/build-signed-msi.yml`](.github/workflows/build-signed-msi.yml) is preserved on `main`, uses 40-character commit-SHA action pins, enforces minimal per-job permissions, and contains zero expression interpolation inside `run:` blocks:
+The root workflow [`.github/workflows/build-signed-msi.yml`](.github/workflows/build-signed-msi.yml) uses 40-character commit-SHA action pins, enforces minimal per-job permissions, and contains zero expression interpolation inside `run:` blocks:
 
 1. **`build-and-sign-windows` (`windows-latest`, `contents: read`)**
    - Checks out upstream `walidboulanouar/freefall` at `fa158a33c32015ba89e0bc81e23e38678ca09824` and asserts `HEAD`.
    - Validates inputs (`scripts/validate_inputs.py`), builds and self-signs the MSI (`scripts/build-and-sign-msi.ps1`), purging the ephemeral private key and PFX in `finally`.
-   - Verifies Authenticode (`Get-AuthenticodeSignature` + `signtool verify /pa /v`) and runs Microsoft Defender (`MpCmdRun.exe`) via `scripts/verify-and-scan-msi.ps1`.
+   - Verifies Authenticode (`Get-AuthenticodeSignature`) and runs Microsoft Defender (`MpCmdRun.exe`) via `scripts/verify-and-scan-msi.ps1`.
    - Compares extracted MSI contents (`msiexec /a`) against upstream `v0.6.0` via `scripts/compare-msi-contents.ps1`.
 2. **`scan-and-verify-linux` (`ubuntu-latest`, `contents: read`)**
    - Updates ClamAV (`freshclam`) and scans both `Freefall-windows-x64.msi` and its extracted payload (`clamscan`).
    - Runs VirusTotal hash lookup (`scripts/vt_hash_lookup.py`), secret hygiene scan (`scripts/check_secret_hygiene.py`), and renders `data/evidence.json`, `evidence-bundle.json`, and `SHA256SUMS.txt` (`scripts/render_evidence_bundle.py`).
 3. **`publish-release-and-verify` (`ubuntu-latest`, `contents: write`)**
-   - Publishes GitHub Release `v0.6.0-signed` with all 6 assets.
+   - Requires clean scan evidence and three independent approvals before publishing GitHub Release `v0.6.0-signed` with all 6 assets.
    - Downloads the live MSI URL with `curl` to verify HTTP `200`, size `> 20 MB`, and exact SHA-256 match.
    - Commits `data/evidence.json` and `public-cert/` (`.cer` + `.pem`) to `main` with `[skip ci]`.
    - Runs `scripts/acceptance_gate.py --root . --strict` as a final fail-closed gate.

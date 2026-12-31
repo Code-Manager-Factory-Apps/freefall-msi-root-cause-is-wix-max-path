@@ -196,9 +196,9 @@ if ($defenderScan.status -eq "not_available" -and -not $defenderScan.reason) {
     $defenderScan.reason = "Microsoft Defender scanner was unavailable on this host."
 }
 
-$msiValid = [bool]$msiSig.valid
-$clientValid = if ($ClientExePath) { [bool]$clientExeSig.valid } else { $true }
-$defenderOk = ($defenderScan.status -ne "malicious")
+$msiValid = ($msiSig.valid -and $msiSig.signer_thumbprint -eq $thumbprint)
+$clientValid = if ($ClientExePath) { ($clientExeSig.valid -and $clientExeSig.signer_thumbprint -eq $thumbprint) } else { $true }
+$defenderOk = ($defenderScan.status -eq "clean")
 $overallPass = ($msiValid -and $clientValid -and $defenderOk)
 
 $report = [ordered]@{

@@ -144,7 +144,7 @@ def check_manifest_digest_shape(root: Path) -> dict[str, Any]:
 def check_workflow_action_pins(root: Path) -> dict[str, Any]:
     workflow_path = root / ".github/workflows/build-signed-msi.yml"
     if not workflow_path.is_file():
-        return _make_check(True, "Workflow file not present; pin check skipped", skipped=True)
+        return _make_check(False, "Missing signed MSI workflow")
 
     try:
         lines = workflow_path.read_text(encoding="utf-8").splitlines()

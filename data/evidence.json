@@ -30,9 +30,9 @@
     "sha256_fingerprint": null,
     "not_before": null,
     "not_after": null,
-    "algorithm": "SHA256RSA (2048-bit)",
-    "public_cer_path": "public-cert/Freefall-v0.6.0-SelfSigned.cer",
-    "public_pem_path": "public-cert/Freefall-v0.6.0-SelfSigned.pem"
+    "algorithm": "SHA256RSA (3072-bit)",
+    "public_cer_path": null,
+    "public_pem_path": null
   },
   "signatures": {
     "msi": {
@@ -54,7 +54,7 @@
   },
   "content_diff": {
     "status": "not_available",
-    "total_files": 2634,
+    "total_files": null,
     "added_files": [],
     "removed_files": [],
     "modified_files": [],
@@ -86,12 +86,12 @@
       "summary": "VT_API_KEY is not set; no VirusTotal API request was made",
       "reason": "VT_API_KEY is not set; no VirusTotal API request was made",
       "raw_output": "",
-      "lookup_url": "https://www.virustotal.com/gui/file/6795e48baee6554bd25886a5c4e91b0bb867da5b51d295b5095bde0b54660b4a"
+      "lookup_url": null
     }
   ],
   "secret_hygiene": {
     "status": "pass",
-    "files_scanned": 26,
+    "files_scanned": 32,
     "violations": [],
     "symlinks": []
   }

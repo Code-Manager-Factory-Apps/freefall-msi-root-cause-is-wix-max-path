@@ -1,4 +1,4 @@
-import { el, badge } from '../../shared/dom.js';
+import { safeUrl, el, badge } from '../../shared/dom.js';
 import { formatTimestamp, statusClass } from '../../shared/format.js';
 
 const EXPECTED = [
@@ -15,16 +15,9 @@ const THREAT_CATEGORIES = [
   'unnecessary network or shell commands',
 ];
 
-function safeReportLink(path) {
-  if (typeof path !== 'string' || !path.trim()) return null;
-  const value = path.trim();
-  if (/^(?:https?:\/\/|\.\.?\/|[\w./-]+$)/i.test(value) && !/^javascript:/i.test(value)) return value;
-  return null;
-}
-
 function renderFinding(finding) {
   const severity = finding?.severity || 'Unspecified severity';
-  const item = el('li', { className: 'review-finding' });
+  const item = el('li', { className: 'finding' });
   item.append(badge(severity, statusClass(severity)));
   item.append(el('strong', { text: finding?.location || 'Location not recorded' }));
   item.append(el('p', { text: finding?.description || 'Finding description not recorded.' }));
@@ -33,10 +26,12 @@ function renderFinding(finding) {
 }
 
 function renderReview(review, expectedName) {
-  const article = el('article', { className: 'review-card' });
+  const tone = statusClass(review?.verdict).replace('status-', '');
+  const verdict = ['pass', 'fail'].includes(tone) ? tone : 'inconclusive';
+  const article = el('article', { className: 'review-card', 'data-verdict': verdict });
   const heading = el('div', { className: 'review-card-heading' });
   heading.append(el('h3', { text: review?.name || expectedName }));
-  heading.append(badge(review?.verdict || 'No verdict recorded', statusClass(review?.verdict)));
+  heading.append(badge(review?.verdict || 'No verdict recorded', tone));
   article.append(heading);
   if (review?.role) article.append(el('p', { className: 'review-role', text: review.role }));
   if (review?.summary) article.append(el('p', { text: review.summary }));
@@ -72,7 +67,7 @@ function renderReview(review, expectedName) {
     article.append(list);
   } else article.append(el('p', { text: 'No scope files recorded.' }));
 
-  const report = safeReportLink(review?.report_path);
+  const report = safeUrl(review?.report_path);
   if (report) article.append(el('a', { className: 'review-report-link', href: report, text: 'Read full report', target: report.startsWith('http') ? '_blank' : undefined, rel: report.startsWith('http') ? 'noopener noreferrer' : undefined }));
   else article.append(el('p', { text: 'Report link unavailable.' }));
   return article;
@@ -88,7 +83,7 @@ export function renderReviews(container, data) {
   heading.append(el('h2', { text: 'Independent adversarial reviews' }));
   heading.append(el('p', { text: `Three separate reviews cover ${THREAT_CATEGORIES.length} threat categories each.` }));
   fragment.append(heading);
-  const grid = el('div', { className: 'reviews-grid' });
+  const grid = el('div', { className: 'review-grid' });
   for (const [id, name] of EXPECTED) grid.append(renderReview(byId.get(id), name));
   fragment.append(grid);
   container.replaceChildren(fragment);

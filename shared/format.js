@@ -2,6 +2,7 @@ const UNITS = ['B', 'KB', 'MB', 'GB', 'TB'];
 
 /** Format a byte count with a compact, readable unit. */
 export function formatBytes(value) {
+  if (value == null || String(value).trim() === '') return '—';
   const bytes = Number(value);
   if (!Number.isFinite(bytes) || bytes < 0) return '—';
   if (bytes < 1000) return `${Math.round(bytes)} B`;
@@ -33,9 +34,9 @@ export function formatTimestamp(value) {
 /** Map evidence statuses to the small set of visual badge classes. */
 export function statusClass(status) {
   const value = String(status ?? '').trim().toLowerCase().replace(/[\s-]+/g, '_');
-  if (['pass', 'passed', 'success', 'clean', 'verified', 'published', 'available', 'yes'].includes(value)) return 'status-pass';
-  if (['fail', 'failed', 'error', 'vulnerable', 'mismatch'].includes(value)) return 'status-fail';
+  if (['approved', 'assessed', 'valid', 'pass', 'passed', 'success', 'clean', 'verified', 'published', 'available', 'yes'].includes(value)) return 'status-pass';
+  if (['high', 'critical', 'changes_required', 'not_ready_for_unqualified_public_release', 'fail', 'failed', 'error', 'vulnerable', 'mismatch'].includes(value)) return 'status-fail';
   if (['blocked', 'blocked_no_gh_auth', 'pending_workflow', 'denied'].includes(value)) return 'status-blocked';
-  if (['not_available', 'unavailable', 'not_run', 'unknown', 'pending', ''].includes(value)) return 'status-na';
+  if (['conditional', 'medium', 'not_available', 'unavailable', 'not_run', 'unknown', 'pending', ''].includes(value)) return 'status-na';
   return 'status-neutral';
 }

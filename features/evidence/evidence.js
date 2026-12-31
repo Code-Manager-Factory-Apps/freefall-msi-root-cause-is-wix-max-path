@@ -1,20 +1,5 @@
-import { badge, clear, copyButton, el } from '../../shared/dom.js';
+import { safeUrl, badge, clear, copyButton, el } from '../../shared/dom.js';
 import { formatBytes, shortHash, statusClass } from '../../shared/format.js';
-
-function safeUrl(value) {
-  if (typeof value !== 'string' || !value.trim()) return null;
-  const trimmed = value.trim();
-  if (trimmed.startsWith('/') || trimmed.startsWith('./') || trimmed.startsWith('../')) {
-    return trimmed;
-  }
-  try {
-    const parsed = new URL(trimmed, 'https://example.invalid');
-    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') return trimmed;
-  } catch {
-    return null;
-  }
-  return null;
-}
 
 function makeDataRow(label, valueNode) {
   return [
@@ -158,10 +143,12 @@ function renderDiffSection(contentDiff) {
 
   const summaryBar = el('div', { className: 'filter-bar' }, [
     badge(`Diff: ${diffStatus}`, statusClass(diffStatus).replace('status-', '')),
-    badge(`Total: ${diff.total_files ?? items.length}`, 'neutral'),
+    ...(diffStatus === 'not_available' ? [badge('Total: —', 'na')] : [
+    badge(`Total: ${diff.total_files ?? diff.extracted_files?.length ?? '—'}`, 'neutral'),
     badge(`Added: ${Array.isArray(diff.added_files) ? diff.added_files.length : 0}`, Array.isArray(diff.added_files) && diff.added_files.length > 0 ? 'fail' : 'pass'),
     badge(`Removed: ${Array.isArray(diff.removed_files) ? diff.removed_files.length : 0}`, Array.isArray(diff.removed_files) && diff.removed_files.length > 0 ? 'na' : 'pass'),
     badge(`Modified: ${Array.isArray(diff.modified_files) ? diff.modified_files.length : 0}`, Array.isArray(diff.modified_files) && diff.modified_files.length > 0 ? 'na' : 'pass'),
+    ]),
   ]);
 
   const searchInput = el('input', {
